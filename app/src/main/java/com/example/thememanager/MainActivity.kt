@@ -125,7 +125,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun runShell(cmd: String): String {
         return try {
-            val process = Shizuku.newProcess(arrayOf("sh", "-c", cmd), null, null)
+            // Dùng reflection gọi phương thức newProcess của Shizuku để tránh giới hạn visibility của trình biên dịch Kotlin
+            val method = Shizuku::class.java.getDeclaredMethod(
+                "newProcess",
+                Array<String>::class.java,
+                Array<String>::class.java,
+                String::class.java
+            )
+            method.isAccessible = true
+            val process = method.invoke(null, arrayOf("sh", "-c", cmd), null, null) as Process
+
             val reader = BufferedReader(InputStreamReader(process.inputStream))
             val output = StringBuilder()
             var line: String?
