@@ -15,26 +15,14 @@ import java.io.InputStreamReader
 
 class MainActivity : AppCompatActivity() {
 
-    private val OVERLAY_PACKAGE = "com.mytheme.overlay.settings"
-    private val OVERLAY_FILE_NAME = "settings_overlay.apk"
-    private val SHIZUKU_CODE = 1001
+    private val overlayPackage = "com.mytheme.overlay.settings"
+    private val overlayFileName = "settings_overlay.apk"
+    private val shizukuCode = 1001
 
     private lateinit var tvStatus: TextView
     private lateinit var btnApply: Button
     private lateinit var btnDisable: Button
     private lateinit var btnUninstall: Button
-
-    private val permissionListener = Shizuku.OnRequestPermissionResultListener { requestCode: Int, grantResult: Int ->
-        if (requestCode == SHIZUKU_CODE) {
-            runOnUiThread {
-                if (grantResult == PackageManager.PERMISSION_GRANTED) {
-                    tvStatus.text = "Trạng thái Shizuku: Đã cấp quyền thành công"
-                } else {
-                    tvStatus.text = "Trạng thái Shizuku: Bị từ chối quyền"
-                }
-            }
-        }
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -45,24 +33,20 @@ class MainActivity : AppCompatActivity() {
         btnDisable = findViewById(R.id.btnDisable)
         btnUninstall = findViewById(R.id.btnUninstall)
 
-        try {
-            Shizuku.addRequestPermissionResultListener(permissionListener)
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-
-        checkShizukuPermission()
+        checkShizuku()
 
         btnApply.setOnClickListener {
-            if (checkShizukuPermission()) {
+            if (hasShizukuPermission()) {
                 applyTheme()
+            } else {
+                requestShizuku()
             }
         }
 
         btnDisable.setOnClickListener {
-            if (checkShizukuPermission()) {
+            if (hasShizukuPermission()) {
                 Thread {
-                    executeCommand("cmd overlay disable $OVERLAY_PACKAGE")
+                    runShell("cmd overlay disable $overlayPackage")
                     runOnUiThread {
                         Toast.makeText(this, "Đã tắt Overlay!", Toast.LENGTH_SHORT).show()
                     }
@@ -71,66 +55,75 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnUninstall.setOnClickListener {
-            if (checkShizukuPermission()) {
+            if (hasShizukuPermission()) {
                 Thread {
-                    executeCommand("cmd overlay disable $OVERLAY_PACKAGE")
-                    executeCommand("pm uninstall $OVERLAY_PACKAGE")
+                    runShell("cmd overlay disable $overlayPackage")
+                    runShell("pm uninstall $overlayPackage")
                     runOnUiThread {
-                        Toast.makeText(this, "Đã gỡ bỏ Overlay hoàn toàn!", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, "Đã gỡ cài đặt hoàn toàn!", Toast.LENGTH_SHORT).show()
                     }
                 }.start()
             }
         }
     }
 
-    override fun onDestroy() {
-        super.onDestroy()
-        try {
-            Shizuku.removeRequestPermissionResultListener(permissionListener)
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-    }
-
-    private fun checkShizukuPermission(): Boolean {
+    private fun checkShizuku(): Boolean {
         return try {
             if (!Shizuku.pingBinder()) {
                 tvStatus.text = "Shizuku chưa chạy! Hãy mở Shizuku và start service."
                 false
-            } else if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
-                tvStatus.text = "Trạng thái Shizuku: Sẵn sàng hoạt động"
+            } else if (hasShizukuPermission()) {
+                tvStatus.text = "Trạng thái: Shizuku đã sẵn sàng"
                 true
             } else {
-                Shizuku.requestPermission(SHIZUKU_CODE)
+                tvStatus.text = "Trạng thái: Chưa cấp quyền Shizuku"
                 false
             }
         } catch (e: Exception) {
-            tvStatus.text = "Lỗi kết nối Shizuku: ${e.message}"
+            tvStatus.text = "Lỗi Shizuku: ${e.message}"
             false
         }
     }
 
+    private fun hasShizukuPermission(): Boolean {
+        return try {
+            Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun requestShizuku() {
+        try {
+            if (Shizuku.pingBinder()) {
+                Shizuku.requestPermission(shizukuCode)
+            }
+        } catch (e: Exception) {
+            Toast.makeText(this, "Không thể yêu cầu quyền: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun applyTheme() {
-        val apkFile = copyAssetToInternalStorage(this, OVERLAY_FILE_NAME)
+        val apkFile = copyAssetToFile(this, overlayFileName)
         if (apkFile == null || !apkFile.exists()) {
-            Toast.makeText(this, "Chưa có file overlay trong assets!", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Không tìm thấy file overlay trong assets!", Toast.LENGTH_SHORT).show()
             return
         }
 
         tvStatus.text = "Đang cài đặt và áp dụng..."
 
         Thread {
-            executeCommand("pm install -r ${apkFile.absolutePath}")
-            executeCommand("cmd overlay enable --user 0 $OVERLAY_PACKAGE")
+            runShell("pm install -r ${apkFile.absolutePath}")
+            runShell("cmd overlay enable --user 0 $overlayPackage")
 
             runOnUiThread {
                 tvStatus.text = "Trạng thái: Đã kích hoạt Overlay thành công!"
-                Toast.makeText(this, "Áp dụng thành công! Hãy mở Cài đặt để kiểm tra.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Hoàn tất! Mở Cài đặt máy để kiểm tra.", Toast.LENGTH_LONG).show()
             }
         }.start()
     }
 
-    private fun executeCommand(cmd: String): String {
+    private fun runShell(cmd: String): String {
         return try {
             val process = Shizuku.newProcess(arrayOf("sh", "-c", cmd), null, null)
             val reader = BufferedReader(InputStreamReader(process.inputStream))
@@ -143,11 +136,11 @@ class MainActivity : AppCompatActivity() {
             output.toString()
         } catch (e: Exception) {
             e.printStackTrace()
-            "Lỗi: ${e.message}"
+            "Error: ${e.message}"
         }
     }
 
-    private fun copyAssetToInternalStorage(context: Context, filename: String): File? {
+    private fun copyAssetToFile(context: Context, filename: String): File? {
         val outFile = File(context.cacheDir, filename)
         return try {
             context.assets.open(filename).use { input ->
