@@ -24,6 +24,18 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnDisable: Button
     private lateinit var btnUninstall: Button
 
+    private val permissionListener = Shizuku.OnRequestPermissionResultListener { requestCode: Int, grantResult: Int ->
+        if (requestCode == SHIZUKU_CODE) {
+            runOnUiThread {
+                if (grantResult == PackageManager.PERMISSION_GRANTED) {
+                    tvStatus.text = "Trạng thái Shizuku: Đã cấp quyền thành công"
+                } else {
+                    tvStatus.text = "Trạng thái Shizuku: Bị từ chối quyền"
+                }
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -33,7 +45,12 @@ class MainActivity : AppCompatActivity() {
         btnDisable = findViewById(R.id.btnDisable)
         btnUninstall = findViewById(R.id.btnUninstall)
 
-        Shizuku.addRequestPermissionResultListener(permissionListener)
+        try {
+            Shizuku.addRequestPermissionResultListener(permissionListener)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+
         checkShizukuPermission()
 
         btnApply.setOnClickListener {
@@ -44,46 +61,51 @@ class MainActivity : AppCompatActivity() {
 
         btnDisable.setOnClickListener {
             if (checkShizukuPermission()) {
-                executeCommand("cmd overlay disable $OVERLAY_PACKAGE")
-                Toast.makeText(this, "Đã tắt Overlay!", Toast.LENGTH_SHORT).show()
+                Thread {
+                    executeCommand("cmd overlay disable $OVERLAY_PACKAGE")
+                    runOnUiThread {
+                        Toast.makeText(this, "Đã tắt Overlay!", Toast.LENGTH_SHORT).show()
+                    }
+                }.start()
             }
         }
 
         btnUninstall.setOnClickListener {
             if (checkShizukuPermission()) {
-                executeCommand("cmd overlay disable $OVERLAY_PACKAGE")
-                executeCommand("pm uninstall $OVERLAY_PACKAGE")
-                Toast.makeText(this, "Đã gỡ bỏ Overlay hoàn toàn!", Toast.LENGTH_SHORT).show()
+                Thread {
+                    executeCommand("cmd overlay disable $OVERLAY_PACKAGE")
+                    executeCommand("pm uninstall $OVERLAY_PACKAGE")
+                    runOnUiThread {
+                        Toast.makeText(this, "Đã gỡ bỏ Overlay hoàn toàn!", Toast.LENGTH_SHORT).show()
+                    }
+                }.start()
             }
         }
     }
 
     override fun onDestroy() {
         super.onDestroy()
-        Shizuku.removeRequestPermissionResultListener(permissionListener)
-    }
-
-    private val permissionListener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
-        if (requestCode == SHIZUKU_CODE) {
-            if (grantResult == PackageManager.PERMISSION_GRANTED) {
-                tvStatus.text = "Trạng thái Shizuku: Đã cấp quyền thành công"
-            } else {
-                tvStatus.text = "Trạng thái Shizuku: Bị từ chối quyền"
-            }
+        try {
+            Shizuku.removeRequestPermissionResultListener(permissionListener)
+        } catch (e: Exception) {
+            e.printStackTrace()
         }
     }
 
     private fun checkShizukuPermission(): Boolean {
-        if (!Shizuku.pingBinder()) {
-            tvStatus.text = "Shizuku chưa chạy! Hãy mở Shizuku và start service."
-            return false
-        }
-
-        return if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
-            tvStatus.text = "Trạng thái Shizuku: Sẵn sàng hoạt động"
-            true
-        } else {
-            Shizuku.requestPermission(SHIZUKU_CODE)
+        return try {
+            if (!Shizuku.pingBinder()) {
+                tvStatus.text = "Shizuku chưa chạy! Hãy mở Shizuku và start service."
+                false
+            } else if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
+                tvStatus.text = "Trạng thái Shizuku: Sẵn sàng hoạt động"
+                true
+            } else {
+                Shizuku.requestPermission(SHIZUKU_CODE)
+                false
+            }
+        } catch (e: Exception) {
+            tvStatus.text = "Lỗi kết nối Shizuku: ${e.message}"
             false
         }
     }
@@ -91,7 +113,7 @@ class MainActivity : AppCompatActivity() {
     private fun applyTheme() {
         val apkFile = copyAssetToInternalStorage(this, OVERLAY_FILE_NAME)
         if (apkFile == null || !apkFile.exists()) {
-            Toast.makeText(this, "Không tìm thấy file overlay trong assets!", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Chưa có file overlay trong assets!", Toast.LENGTH_SHORT).show()
             return
         }
 
